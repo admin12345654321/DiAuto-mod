@@ -16,7 +16,13 @@
 8.7 MB ｜ `minSdk 26` ｜ `targetSdk 28` ｜ 原生庫改成安裝時解壓（舊式做法）
 **只有在標準版安裝時跳「未安裝應用程式」才換這一顆。** 針對 PX5 / MTCD 這類改過 framework 的後裝車機，通過安裝檢查的機率較高。
 
-兩顆簽名相同，可以互相覆蓋安裝。想先看版本說明：[Releases 頁面](https://github.com/admin12345654321/DiAuto-mod/releases/tag/v0.3.12-mod1)
+### 👉 [選擇器版：DiAuto-0.3.12-mod1-chooser-carplay.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1/DiAuto-0.3.12-mod1-chooser-carplay.apk)
+
+12.4 MB ｜ 開了 App 先出現選擇畫面：**Android Auto** 進 DiAuto，**CarPlay** 直接啟動已安裝的官方 DiPlay。
+CarPlay 是「呼叫原廠 DiPlay」而不是重做——Apple MFi 認證內嵌在官方 APK 裡，自行編譯的版本無法通過 iPhone 認證，所以這一版把兩個入口放在一起，CarPlay 用的仍是官方簽章版。
+使用前提：車機上要先裝好官方 DiPlay（[下載](https://github.com/shihabal3amri/DiPlay/releases)），沒裝的話按 CarPlay 會提示並帶你去下載頁。
+
+三顆簽名相同，可以互相覆蓋安裝。想先看版本說明：[Releases 頁面](https://github.com/admin12345654321/DiAuto-mod/releases/tag/v0.3.12-mod1)
 
 ### 安裝步驟
 
