@@ -1,95 +1,100 @@
 # DiAuto 0.3.12-mod1
 
-A modified fork of **[shihabal3amri/DiAuto](https://github.com/shihabal3amri/DiAuto)** — the wireless/USB Android Auto receiver for BYD DiLink head units.
+**BYD DiLink 車機用的無線／USB Android Auto 接收器，修改版。**
 
-Upstream base: `e11553c` (v0.3.12), AGPL-3.0.
+## ⬇️ 下載
 
----
+**直接點這裡下載 APK（不用註冊、不用登入）：**
 
-## What this fork changes
+### 👉 [DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1/DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk)
 
-### 1. Wider device range
+檔案大小 12.3 MB ｜ 版本 `0.3.12-mod1` ｜ `minSdk 26`（Android 8.0）～ `targetSdk 36` ｜ 架構 `armeabi-v7a` + `arm64-v8a`
 
-| | Upstream | Here |
-| --- | --- | --- |
-| minSdk | 16 / 21 (flavours) | **26 — Android 8.0** |
-| targetSdk | 36 | 36 (the APK installs and runs on Android 17; AGP 8.13 does not know API 37 as a build target) |
-| ABIs | arm64-v8a, armeabi-v7a, x86, x86_64 | **arm64-v8a, armeabi-v7a** |
-| versionCode / versionName | 112 / 0.3.12 | **113 / 0.3.12-mod1** |
+想先看版本說明：[Releases 頁面](https://github.com/admin12345654321/DiAuto-mod/releases/tag/v0.3.12-mod1)
 
-The x86 images were dropped — every DiLink-class head unit is ARM, and they only doubled the download.
+### 安裝步驟
 
-**32-bit note:** the repository ships FFmpeg prebuilts for `arm64-v8a` only. On `armeabi-v7a` CMake skips them automatically, so HEVC falls back to the hardware decoder there; `arm64-v8a` keeps the software fallback.
-
-### 2. Per-app volume boost (new feature)
-
-The problem it solves: some head-unit apps — Amap's car edition is the usual example — are already at 100% of their own volume slider and still too quiet. Their playback gain is low; the car's volume knob is a different thing.
-
-The fix is a `LoudnessEnhancer` attached to **audio session 0**, i.e. the global output mix, so every app's audio passes through it. **No root required.**
-
-- Global gain: **0 … +20 dB**, in 0.1 dB steps.
-- Each package can carry its own gain; the active profile follows whichever app is in the foreground (`UsageStatsManager`). Without usage access every app simply uses the global value.
-- Runs in a foreground service and restores itself after boot while the switch is on.
-- `Apply to all apps` writes one profile for everything; long-press a row to drop a single profile.
-- The status line shows whether it is running, the current foreground package and the gain actually applied — or the reason the platform refused to create the effect.
-
-Entry point: **Settings → App volume boost**.
-
-#### Using it (Amap example)
-
-1. Turn on **Boost output loudness**.
-2. Set the global gain to about **+8 … +12 dB** (above that it clips easily).
-3. Press **Allow Usage access** and grant it to DiAuto — or over ADB:
-   ```
-   adb shell appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow
-   ```
-4. Find Amap in the list and push its slider higher than the global value.
-5. From then on the Amap profile is applied while it is in the foreground and other apps get their own.
-
-#### Known limits
-
-- `LoudnessEnhancer` can only add gain, never attenuate.
-- Whether it works at all depends on the unit's AudioFlinger allowing a third-party effect on the output mix. If the status line says the effect could not be created, this unit does not — the Shizuku/root route would be needed instead (not implemented).
-- This is extra loudness on the whole output, not another notch on an app's own volume key; only one profile is active at a time, which on a head unit matches reality — one app is playing.
-- Android Auto audio arrives over the AAP stream and has its own pre-existing Media / Assistant / Navigation offsets in Settings; the two are independent.
+1. 把 APK 傳到車機（U 盤、或車機瀏覽器直接下載）
+2. **先卸載原版 DiAuto**——簽名不同，無法覆蓋安裝
+3. 安裝後首次啟動，允許「顯示在其他應用上層」與「使用情況存取」權限（個別 App 音量增益需要後者）
 
 ---
 
-## Building
+## 這個版本改了什麼
 
-JDK 17, Android SDK Platform 36 + Build-Tools 36.0.0, NDK `29.0.14206865`, CMake `3.22.1`.
+上游：[shihabal3amri/DiAuto](https://github.com/shihabal3amri/DiAuto)，基準 commit `e11553c`（v0.3.12），授權 AGPL-3.0。
 
-```bash
-# local.properties
-sdk.dir=/path/to/android-sdk
+| 項目 | 上游原版 | 本修改版 |
+|---|---|---|
+| `minSdk` | 16 / 21（分 flavor） | **26（Android 8.0）** |
+| `targetSdk` | 33 | **36（Android 16）** |
+| 編譯 SDK | 33 | **compileSdk 36 / build-tools 36.0.0** |
+| CPU 架構 | 四種 ABI 全包 | **只留 `armeabi-v7a` + `arm64-v8a`** |
+| 個別 App 音量 | 無 | **新增，可對單一 App 疊加 0～+20 dB** |
 
-# key.properties (root, for signing)
-storeFile=../headunit-release-key.jks
-storePassword=******
-keyAlias=headunit-revived
-keyPassword=******
+Android 8 ~ 17 世代的 DiLink 車機都能裝、能跑；砍掉 x86 架構讓安裝包從原本的多 ABI 縮到 12 MB，車機幾乎沒有 x86 版本。
 
-./gradlew :app:assembleGithubRelease
-# app/build/outputs/apk/github/release/com.andrerinas.headunitrevived_0.3.12-mod1.apk
+## 新增功能：個別 App 音量增益
+
+**入口：設定 → 個別 App 音量增益**
+
+解決的就是「音量條已經拉滿還是很小聲」的 App——高德地圖的導航語音是最常見的例子。
+
+- 用 Android 內建的 `LoudnessEnhancer` 掛在**全域輸出混音**（audio session 0）上，**不需要 root**
+- 可以對每個 App 單獨設定增益值，靠 `UsageStatsManager` 判斷前景 App 自動切換 profile
+- 前景服務常駐，開機後自動恢復上次的設定
+- 有一組「全域增益」給沒有單獨設定的 App 用
+- 長按列表中的 App 可以刪掉它的 profile
+
+### 已知限制（先看再裝）
+
+- **只能加音量，不能減音量**——`LoudnessEnhancer` 不支援負增益
+- 是否真的生效，取決於車機的 `AudioFlinger` 允不允許在 output mix 上掛音效；部分車機鎖住的話會顯示「無法建立音效」
+- Android Auto 串流本身有原本的音量偏移邏輯，兩者會疊加，實際聽感要自己調
+- **未在實車 / 多款車機上實測**，屬於實驗性功能
+
+## 連線方式
+
+App 是「車機端」的 AA 接收器，連線模式在 **設定 → 助手連線策略**：
+
+| 策略 | 誰開熱點 | 備註 |
+|---|---|---|
+| WiFi 直連 (P2P) | — | 原生 AA 無線標準流程，最穩，優先試 |
+| 車機熱點 (Passive) | 車機 | 車機開熱點、手機連，DiLink 上成功率高 |
+| 普通 Wifi (NSD) | 任意一方 | 同一網段即可，家中 Wi-Fi 也能測 |
+| 手機熱點 (Host) | 手機 | 手機熱點必須 **5 GHz**，2.4 GHz 會連上就斷、沒畫面 |
+| 搜尋附近裝置 (Beta) | — | 走 Google Nearby |
+
+## 自己編譯
+
+需要 JDK 17、Android SDK（platform 36、build-tools 36.0.0）、NDK `29.0.14206865`、CMake `3.22.1`。
+
+```sh
+export ANDROID_HOME=/path/to/android-sdk
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug :app:assembleGithubRelease
 ```
 
-`gradle.properties` in this fork is tuned for a 4 GB build machine (single JVM, `kotlin.compiler.execution.strategy=in-process`, two workers) and `lint.checkReleaseBuilds` is off because `lintVital` does not fit in that heap. Raise `org.gradle.jvmargs` on a bigger machine.
+產物在 `app/build/outputs/apk/github/`。
 
-The full diff against upstream is in [`DiAuto-0.3.12-mod1.patch`](DiAuto-0.3.12-mod1.patch).
+Release 版預設不簽名，要簽名就在專案根目錄放一個**不要提交**的 `key.properties`：
 
----
+```properties
+storeFile=/absolute/path/to/your-release-keystore.jks
+storePassword=YOUR_PASSWORD
+keyAlias=YOUR_ALIAS
+keyPassword=YOUR_PASSWORD
+```
 
-## Installing
+> 本專案自簽的 APK 跟原版簽名不同，所以無法覆蓋安裝原版，也無法透過原版的商店更新。
 
-Releases published from this fork are signed with a self-made key, so they cannot be installed over an official DiAuto build:
+## 授權與出處
 
-1. Uninstall the official DiAuto (its settings and pairing go away).
-2. Install the APK from the releases page, or `adb install -r <apk>`.
+- 本專案是 [Open Headunit](https://github.com/andreknieriem/open-headunit) 的衍生分支，作者群與 [Michael Reid](https://github.com/mikereidis/headunit) 的原始工作都在其中。
+- 上游授權為 **AGPL-3.0**，本修改版同樣以 AGPL-3.0 釋出：**[LICENSE](LICENSE)**、[COPYRIGHT_MICHAEL_REID_GPLv3AFFERO.txt](COPYRIGHT_MICHAEL_REID_GPLv3AFFERO.txt)。
+- **你有分發這個 fork 的編譯檔（傳給朋友、發論壇、賣機器預裝）就必須同時提供這份原始碼**，並保留本授權。
+- 對上游的完整改動 diff：[DiAuto-0.3.12-mod1.patch](DiAuto-0.3.12-mod1.patch)（18 個檔案）。
+- 原始上游 README 保留在 [README.upstream.md](README.upstream.md)。
 
----
-
-## Licence
-
-Upstream DiAuto is **AGPL-3.0** (see `LICENSE`), and this fork keeps it. If you distribute a build of this fork — to a friend, on a forum, in a shop — you have to make this source available under the same licence.
-
-DiAuto is not affiliated with Google or BYD. Android Auto is a trademark of Google LLC.
+DiAuto 與 Google、BYD 均無關聯。Android Auto 是 Google LLC 的商標。
