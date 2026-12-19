@@ -4,13 +4,19 @@
 
 ## ⬇️ 下載
 
-**直接點這裡下載 APK（不用註冊、不用登入）：**
+**直接點這裡下載 APK（不用註冊、不用登入）。兩個檔案功能完全一樣，差在打包方式：**
 
-### 👉 [DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1/DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk)
+### 👉 [標準版：DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1/DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk)
 
-檔案大小 12.3 MB ｜ 版本 `0.3.12-mod1` ｜ `minSdk 26`（Android 8.0）～ `targetSdk 36` ｜ 架構 `armeabi-v7a` + `arm64-v8a`
+12.3 MB ｜ `minSdk 26`（Android 8.0）～ `targetSdk 36` ｜ `armeabi-v7a` + `arm64-v8a` ｜ 原生庫直接在 APK 內載入
+先裝這個；大部分 Android 8 以上車機都能直接裝。
 
-想先看版本說明：[Releases 頁面](https://github.com/admin12345654321/DiAuto-mod/releases/tag/v0.3.12-mod1)
+### 👉 [相容版：DiAuto-0.3.12-mod1-compat-android8.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1/DiAuto-0.3.12-mod1-compat-android8.apk)
+
+8.7 MB ｜ `minSdk 26` ｜ `targetSdk 28` ｜ 原生庫改成安裝時解壓（舊式做法）
+**只有在標準版安裝時跳「未安裝應用程式」才換這一顆。** 針對 PX5 / MTCD 這類改過 framework 的後裝車機，通過安裝檢查的機率較高。
+
+兩顆簽名相同，可以互相覆蓋安裝。想先看版本說明：[Releases 頁面](https://github.com/admin12345654321/DiAuto-mod/releases/tag/v0.3.12-mod1)
 
 ### 安裝步驟
 
