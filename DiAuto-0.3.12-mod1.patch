@@ -1,0 +1,1454 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 611d799..8143687 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -10,7 +10,9 @@ plugins {
+ }
+ 
+ android {
++    // AGP 8.13 tops out at API 36; an app built against 36 installs and runs on Android 17 as well.
+     compileSdk = 36
++    buildToolsVersion = "36.0.0"
+     ndkVersion = "29.0.14206865"
+     namespace = "com.andrerinas.openheadunit"
+ 
+@@ -69,10 +71,13 @@ android {
+     defaultConfig {
+         // Preserve upgrade compatibility and existing DiLink pairing/calibration.
+         applicationId = "com.andrerinas.headunitrevived"
+-        minSdk = 16
++        // Android 8.0 (2017) through Android 17: the native libraries need API 21+, the UI is
++        // built on AndroidX, and nothing in the app wants a pre-Oreo device any more.
++        // compileSdk 36 is the newest platform AGP 8.13 knows; the APK still installs on 17.
++        minSdk = 26
+         targetSdk = 36
+-        versionCode = 112
+-        versionName = "0.3.12"
++        versionCode = 113
++        versionName = "0.3.12-mod1"
+         setProperty("archivesBaseName", "${applicationId}_${versionName}")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         multiDexEnabled = true
+@@ -82,6 +87,12 @@ android {
+         // This is scanned at build time from values-XX directories
+         buildConfigField("String", "AVAILABLE_LOCALES", "\"${availableLocales.joinToString(",")}\"")
+ 
++        ndk {
++            // 32-bit and 64-bit ARM only: every DiLink-class head unit is one of the two, and the
++            // x86 images just doubled the download for nobody.
++            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
++        }
++
+         externalNativeBuild {
+             cmake {
+                 cppFlags("")
+@@ -93,7 +104,7 @@ android {
+     productFlavors {
+         create("playstore") {
+             dimension = "distribution"
+-            minSdk = 21
++            minSdk = 26
+         }
+         create("github") {
+             dimension = "distribution"
+@@ -181,6 +192,8 @@ android {
+     }
+ 
+     lint {
++        // lintVital runs inside assembleRelease and needs more heap than this box has.
++        checkReleaseBuilds = false
+         abortOnError = false
+         disable += "PackagedPrivateKey"
+     }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index d1036e6..5bead63 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -217,6 +217,11 @@
+             </intent-filter>
+         </service>
+         <service android:name=".location.GpsLocationService" />
++        <service
++            android:name=".volume.AudioBoostService"
++            android:exported="false"
++            android:foregroundServiceType="mediaPlayback"
++            android:stopWithTask="false" />
+ 
+         <!-- AndroidX MediaButtonReceiver: Routes MEDIA_BUTTON intents to AapService
+              on Android 8+ where implicit broadcasts to manifest-registered receivers
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt b/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt
+index 4c98fff..b821b9b 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/app/BootCompleteReceiver.kt
+@@ -27,6 +27,20 @@ class BootCompleteReceiver : BroadcastReceiver() {
+             return
+         }
+ 
++        // The volume boost is independent of the projection service: whenever it is switched on, it
++        // has to come back after a boot no matter how DiAuto itself is configured to start.
++        try {
++            if (Settings(context).audioBoostEnabled) {
++                AppLog.i("Boot auto-start: restoring the volume boost service")
++                ContextCompat.startForegroundService(
++                    context,
++                    Intent(context, com.andrerinas.openheadunit.volume.AudioBoostService::class.java)
++                )
++            }
++        } catch (e: Exception) {
++            AppLog.w("Boot auto-start: volume boost service not restored: ${e.message}")
++        }
++
+         val bootEnabled = Settings.isAutoStartOnBootEnabled(context)
+         val screenOnEnabled = Settings.isAutoStartOnScreenOnEnabled(context)
+         val usbEnabled = Settings.isAutoStartOnUsbEnabled(context)
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/AppVolumeFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/AppVolumeFragment.kt
+new file mode 100644
+index 0000000..d12f4c6
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/AppVolumeFragment.kt
+@@ -0,0 +1,244 @@
++package com.andrerinas.openheadunit.main
++
++import android.content.Intent
++import android.graphics.drawable.Drawable
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.text.Editable
++import android.text.TextWatcher
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.widget.EditText
++import android.widget.ProgressBar
++import android.widget.SeekBar
++import android.widget.TextView
++import androidx.fragment.app.Fragment
++import androidx.navigation.fragment.findNavController
++import androidx.recyclerview.widget.RecyclerView
++import com.andrerinas.openheadunit.App
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.main.volume.AppVolumeAdapter
++import com.andrerinas.openheadunit.utils.Settings
++import com.andrerinas.openheadunit.volume.AudioBoostService
++import com.andrerinas.openheadunit.volume.VolumeBoostEngine
++import com.google.android.material.appbar.MaterialToolbar
++import com.google.android.material.materialswitch.MaterialSwitch
++import java.util.concurrent.Executors
++
++/**
++ * Settings screen for the system-wide loudness boost: a global gain, an optional per-app gain
++ * chosen from whichever app is in the foreground, and the list of installed apps.
++ */
++class AppVolumeFragment : Fragment() {
++
++    private lateinit var settings: Settings
++    private lateinit var adapter: AppVolumeAdapter
++    private lateinit var switchBoost: MaterialSwitch
++    private lateinit var switchPerApp: MaterialSwitch
++    private lateinit var seekGlobal: SeekBar
++    private lateinit var textGlobalValue: TextView
++    private lateinit var textStatus: TextView
++    private lateinit var progressApps: ProgressBar
++    private lateinit var textEmpty: TextView
++
++    private val statusHandler = Handler(Looper.getMainLooper())
++    private val loader = Executors.newSingleThreadExecutor()
++
++    private val statusTick = object : Runnable {
++        override fun run() {
++            updateStatus()
++            statusHandler.postDelayed(this, 1000)
++        }
++    }
++
++    override fun onCreateView(
++        inflater: LayoutInflater,
++        container: ViewGroup?,
++        savedInstanceState: Bundle?
++    ): View = inflater.inflate(R.layout.fragment_app_volume, container, false)
++
++    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
++        super.onViewCreated(view, savedInstanceState)
++        settings = App.provide(requireContext()).settings
++
++        val toolbar = view.findViewById<MaterialToolbar>(R.id.toolbar)
++        toolbar.setNavigationOnClickListener { findNavController().navigateUp() }
++
++        switchBoost = view.findViewById(R.id.switch_boost)
++        switchPerApp = view.findViewById(R.id.switch_per_app)
++        seekGlobal = view.findViewById(R.id.seek_global)
++        textGlobalValue = view.findViewById(R.id.text_global_value)
++        textStatus = view.findViewById(R.id.text_status)
++        progressApps = view.findViewById(R.id.progress_apps)
++        textEmpty = view.findViewById(R.id.text_empty)
++
++        adapter = AppVolumeAdapter(requireContext(), settings) {
++            VolumeBoostEngine.refresh()
++        }
++
++        val recycler = view.findViewById<RecyclerView>(R.id.recycler_apps)
++        recycler.adapter = adapter
++
++        // --- Enable switch ---
++        switchBoost.isChecked = settings.audioBoostEnabled
++        switchBoost.setOnCheckedChangeListener { _, checked ->
++            settings.audioBoostEnabled = checked
++            if (checked) {
++                VolumeBoostEngine.start(requireContext())
++                AudioBoostService.start(requireContext())
++            } else {
++                VolumeBoostEngine.stop()
++                AudioBoostService.stop(requireContext())
++            }
++            updateStatus()
++        }
++
++        // --- Global gain ---
++        seekGlobal.max = AppVolumeAdapter.SEEK_MAX
++        seekGlobal.progress = (settings.audioBoostGlobalGainMb / AppVolumeAdapter.GAIN_STEP_MB)
++            .coerceIn(0, AppVolumeAdapter.SEEK_MAX)
++        textGlobalValue.text = formatGain(settings.audioBoostGlobalGainMb)
++        seekGlobal.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
++                if (!fromUser) return
++                val gainMb = progress * AppVolumeAdapter.GAIN_STEP_MB
++                settings.audioBoostGlobalGainMb = gainMb
++                textGlobalValue.text = formatGain(gainMb)
++                VolumeBoostEngine.refresh()
++                adapter.globalGainChanged()
++            }
++
++            override fun onStartTrackingTouch(bar: SeekBar?) {}
++            override fun onStopTrackingTouch(bar: SeekBar?) {}
++        })
++
++        // --- Per-app switching ---
++        switchPerApp.isChecked = settings.audioBoostPerAppEnabled
++        switchPerApp.setOnCheckedChangeListener { _, checked ->
++            settings.audioBoostPerAppEnabled = checked
++            VolumeBoostEngine.refresh()
++            updateStatus()
++        }
++
++        // --- Usage access ---
++        view.findViewById<View>(R.id.button_usage_access).setOnClickListener {
++            try {
++                startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
++            } catch (e: Exception) {
++                // Some head units do not expose that screen; nothing else to offer here.
++            }
++        }
++
++        // --- Bulk actions ---
++        view.findViewById<View>(R.id.button_apply_all).setOnClickListener {
++            val gain = settings.audioBoostGlobalGainMb
++            adapter.applyGainToAll(gain)
++            VolumeBoostEngine.refresh()
++        }
++
++        view.findViewById<View>(R.id.button_clear_all).setOnClickListener {
++            adapter.clearAllProfiles()
++            VolumeBoostEngine.refresh()
++        }
++
++        // --- Search ---
++        view.findViewById<EditText>(R.id.edit_search).addTextChangedListener(object : TextWatcher {
++            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
++            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
++            override fun afterTextChanged(s: Editable?) {
++                adapter.filter(s?.toString() ?: "")
++                updateEmptyState()
++            }
++        })
++
++        loadInstalledApps()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        statusHandler.post(statusTick)
++        // Coming back to this screen is a good moment to make sure the service is actually up;
++        // the process may have been reaped since the switch was flipped.
++        if (settings.audioBoostEnabled && !VolumeBoostEngine.isRunning()) {
++            VolumeBoostEngine.start(requireContext())
++            AudioBoostService.start(requireContext())
++        }
++    }
++
++    override fun onPause() {
++        statusHandler.removeCallbacks(statusTick)
++        super.onPause()
++    }
++
++    override fun onDestroyView() {
++        statusHandler.removeCallbacksAndMessages(null)
++        super.onDestroyView()
++    }
++
++    override fun onDestroy() {
++        loader.shutdownNow()
++        super.onDestroy()
++    }
++
++    private fun loadInstalledApps() {
++        progressApps.visibility = View.VISIBLE
++        val pm = requireContext().packageManager
++        loader.execute {
++            val entries = mutableListOf<AppVolumeAdapter.AppEntry>()
++            try {
++                pm.getInstalledApplications(0).forEach { info ->
++                    if (pm.getLaunchIntentForPackage(info.packageName) == null) return@forEach
++                    val label = try {
++                        info.loadLabel(pm).toString()
++                    } catch (e: Exception) {
++                        info.packageName
++                    }
++                    val icon: Drawable? = try {
++                        info.loadIcon(pm)
++                    } catch (e: Exception) {
++                        null
++                    }
++                    entries.add(AppVolumeAdapter.AppEntry(info.packageName, label, icon))
++                }
++            } catch (e: Exception) {
++                // Leave the list empty; the empty-state text explains it.
++            }
++            entries.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
++
++            val result = entries
++            activity?.runOnUiThread {
++                if (!isAdded) return@runOnUiThread
++                progressApps.visibility = View.GONE
++                adapter.submit(result)
++                updateEmptyState()
++            }
++        }
++    }
++
++    private fun updateEmptyState() {
++        textEmpty.visibility = if (adapter.visibleCount() == 0) View.VISIBLE else View.GONE
++    }
++
++    private fun updateStatus() {
++        if (!isAdded) return
++        val effectAvailable = VolumeBoostEngine.isEffectAvailable()
++        val text = when {
++            !settings.audioBoostEnabled -> getString(R.string.audio_boost_status_off)
++            !effectAvailable -> {
++                val reason = VolumeBoostEngine.lastError()
++                if (reason.isNullOrEmpty()) getString(R.string.audio_boost_status_unavailable)
++                else getString(R.string.audio_boost_status_unavailable_reason, reason)
++            }
++            else -> {
++                val foreground = VolumeBoostEngine.currentForegroundPackage() ?: "-"
++                val gain = VolumeBoostEngine.gainForPackage(settings, VolumeBoostEngine.currentForegroundPackage())
++                getString(R.string.audio_boost_status_on, foreground, formatGain(gain))
++            }
++        }
++        textStatus.text = text
++    }
++
++    private fun formatGain(gainMb: Int): String = String.format("+%.1f dB", gainMb / 100.0)
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
+index c4b3053..d4a3bcf 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
+@@ -35,6 +35,8 @@ import com.andrerinas.openheadunit.utils.AppLog
+ import com.andrerinas.openheadunit.utils.AppPermissions
+ import com.andrerinas.openheadunit.utils.AppThemeManager
+ import com.andrerinas.openheadunit.utils.Settings
++import com.andrerinas.openheadunit.volume.AudioBoostService
++import com.andrerinas.openheadunit.volume.VolumeBoostEngine
+ import com.andrerinas.openheadunit.utils.LocaleHelper
+ import com.andrerinas.openheadunit.BuildConfig
+ import com.andrerinas.openheadunit.utils.LogExporter
+@@ -1986,6 +1988,42 @@ class SettingsFragment : Fragment() {
+             }
+         ))
+ 
++        // Loudness gain on the head unit's own output; applies immediately, no Save needed.
++        items.add(SettingItem.ToggleSettingEntry(
++            stableId = "audioBoostEnabled",
++            nameResId = R.string.audio_boost_title,
++            descriptionResId = R.string.audio_boost_enabled_desc,
++            isChecked = settings.audioBoostEnabled,
++            onCheckedChanged = { isChecked ->
++                settings.audioBoostEnabled = isChecked
++                if (isChecked) {
++                    VolumeBoostEngine.start(requireContext())
++                    AudioBoostService.start(requireContext())
++                } else {
++                    VolumeBoostEngine.stop()
++                    AudioBoostService.stop(requireContext())
++                }
++                updateSettingsList()
++            }
++        ))
++
++        items.add(SettingItem.SettingEntry(
++            stableId = "appVolumeProfiles",
++            nameResId = R.string.audio_boost_settings_entry,
++            value = getString(
++                R.string.audio_boost_settings_entry_value,
++                settings.audioBoostAppGains().size,
++                String.format("+%.1f dB", settings.audioBoostGlobalGainMb / 100.0)
++            ),
++            onClick = {
++                try {
++                    findNavController().navigate(R.id.action_settingsFragment_to_appVolumeFragment)
++                } catch (e: Exception) {
++                    // Navigation graph missing the destination: nothing sensible to do here.
++                }
++            }
++        ))
++
+         items.add(SettingItem.SettingEntry(
+             stableId = "audioLatencyMultiplier",
+             nameResId = R.string.audio_latency_multiplier,
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/volume/AppVolumeAdapter.kt b/app/src/main/java/com/andrerinas/openheadunit/main/volume/AppVolumeAdapter.kt
+new file mode 100644
+index 0000000..4fbabdb
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/volume/AppVolumeAdapter.kt
+@@ -0,0 +1,144 @@
++package com.andrerinas.openheadunit.main.volume
++
++import android.content.Context
++import android.content.pm.PackageManager
++import android.graphics.drawable.Drawable
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.widget.ImageView
++import android.widget.SeekBar
++import android.widget.TextView
++import androidx.recyclerview.widget.RecyclerView
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.utils.Settings
++import com.andrerinas.openheadunit.volume.VolumeBoostEngine
++
++/**
++ * One row per installed launchable app: a gain slider (0 .. +20 dB) that writes a per-package
++ * profile. Apps without a profile follow the global gain and say so.
++ */
++class AppVolumeAdapter(
++    private val context: Context,
++    private val settings: Settings,
++    private val onGainChanged: () -> Unit
++) : RecyclerView.Adapter<AppVolumeAdapter.AppViewHolder>() {
++
++    class AppEntry(
++        val packageName: String,
++        var label: String,
++        val icon: Drawable?
++    )
++
++    private val allItems = mutableListOf<AppEntry>()
++    private val visibleItems = mutableListOf<AppEntry>()
++    private var query: String = ""
++
++    private val packageManager: PackageManager = context.packageManager
++
++    fun submit(apps: List<AppEntry>) {
++        allItems.clear()
++        allItems.addAll(apps)
++        applyFilter()
++    }
++
++    fun filter(text: String) {
++        query = text.trim()
++        applyFilter()
++    }
++
++    fun globalGainChanged() {
++        notifyDataSetChanged()
++    }
++
++    /** Writes [gainMb] as an explicit profile for every installed app in the list. */
++    fun applyGainToAll(gainMb: Int) {
++        allItems.forEach { settings.setAudioBoostAppGain(it.packageName, gainMb) }
++        notifyDataSetChanged()
++    }
++
++    fun clearAllProfiles() {
++        settings.audioBoostAppGainsEncoded = ""
++        notifyDataSetChanged()
++    }
++
++    private fun applyFilter() {
++        visibleItems.clear()
++        if (query.isEmpty()) {
++            visibleItems.addAll(allItems)
++        } else {
++            val lower = query.lowercase()
++            visibleItems.addAll(allItems.filter {
++                it.label.lowercase().contains(lower) || it.packageName.lowercase().contains(lower)
++            })
++        }
++        notifyDataSetChanged()
++    }
++
++    fun visibleCount(): Int = visibleItems.size
++
++    override fun getItemCount(): Int = visibleItems.size
++
++    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
++        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_app_volume, parent, false)
++        return AppViewHolder(view)
++    }
++
++    override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
++        holder.bind(visibleItems[position])
++    }
++
++    inner class AppViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
++
++        private val icon: ImageView = itemView.findViewById(R.id.image_icon)
++        private val name: TextView = itemView.findViewById(R.id.text_name)
++        private val packageName: TextView = itemView.findViewById(R.id.text_package)
++        private val seek: SeekBar = itemView.findViewById(R.id.seek_app)
++        private val value: TextView = itemView.findViewById(R.id.text_app_value)
++
++        fun bind(entry: AppEntry) {
++            name.text = entry.label
++            packageName.text = entry.packageName
++            icon.setImageDrawable(entry.icon)
++
++            val custom = settings.audioBoostAppGain(entry.packageName)
++            val shown = custom ?: settings.audioBoostGlobalGainMb
++
++            seek.setOnSeekBarChangeListener(null)
++            seek.progress = (shown / GAIN_STEP_MB).coerceIn(0, SEEK_MAX)
++            updateValueText(value, shown, custom == null)
++
++            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
++                    if (!fromUser) return
++                    val gainMb = progress * GAIN_STEP_MB
++                    settings.setAudioBoostAppGain(entry.packageName, gainMb)
++                    updateValueText(value, gainMb, false)
++                    onGainChanged()
++                }
++
++                override fun onStartTrackingTouch(bar: SeekBar?) {}
++
++                override fun onStopTrackingTouch(bar: SeekBar?) {}
++            })
++
++            itemView.setOnLongClickListener {
++                settings.clearAudioBoostAppGain(entry.packageName)
++                if (bindingAdapterPosition >= 0) notifyItemChanged(bindingAdapterPosition)
++                onGainChanged()
++                true
++            }
++        }
++
++        private fun updateValueText(target: TextView, gainMb: Int, followsGlobal: Boolean) {
++            val suffix = if (followsGlobal) " (${context.getString(R.string.audio_boost_global_short)})" else ""
++            target.text = String.format("+%.1f dB%s", gainMb / 100.0, suffix)
++        }
++    }
++
++    companion object {
++        /** SeekBar units: 10 mB per step, so 200 steps == +20 dB. */
++        const val GAIN_STEP_MB = 10
++        const val SEEK_MAX = VolumeBoostEngine.MAX_GAIN_MB / GAIN_STEP_MB
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
+index dd1bc06..d7898d7 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
+@@ -1598,4 +1598,56 @@ class Settings(private val context: Context) {
+         get() = prefs.getBoolean("use-libusb", false)
+         set(value) = prefs.edit().putBoolean("use-libusb", value).apply()
+ 
++    // --- Volume boost (loudness gain on the device's global output mix) ---
++
++    var audioBoostEnabled: Boolean
++        get() = prefs.getBoolean("audio-boost-enabled", false)
++        set(value) = prefs.edit().putBoolean("audio-boost-enabled", value).apply()
++
++    /** Gain in millibels (1000 mB = +10 dB) used by apps without a profile of their own. */
++    var audioBoostGlobalGainMb: Int
++        get() = prefs.getInt("audio-boost-global-gain", 1000)
++        set(value) = prefs.edit().putInt("audio-boost-global-gain", value.coerceIn(0, 2000)).apply()
++
++    var audioBoostPerAppEnabled: Boolean
++        get() = prefs.getBoolean("audio-boost-per-app", true)
++        set(value) = prefs.edit().putBoolean("audio-boost-per-app", value).apply()
++
++    /**
++     * Per-package gains, stored as `pkg=mb;pkg=mb`. A plain string rather than a StringSet so the
++     * value survives a settings export/import round trip and stays readable in a backup file.
++     */
++    var audioBoostAppGainsEncoded: String
++        get() = prefs.getString("audio-boost-app-gains", "")!!
++        set(value) = prefs.edit().putString("audio-boost-app-gains", value).apply()
++
++    fun audioBoostAppGains(): Map<String, Int> {
++        val raw = audioBoostAppGainsEncoded
++        if (raw.isEmpty()) return emptyMap()
++        val result = LinkedHashMap<String, Int>()
++        raw.split(';').forEach { entry ->
++            val separator = entry.lastIndexOf('=')
++            if (separator <= 0) return@forEach
++            val pkg = entry.substring(0, separator)
++            val value = entry.substring(separator + 1).toIntOrNull() ?: return@forEach
++            result[pkg] = value
++        }
++        return result
++    }
++
++    fun audioBoostAppGain(pkg: String): Int? = audioBoostAppGains()[pkg]
++
++    fun setAudioBoostAppGain(pkg: String, gainMb: Int) {
++        val gains = LinkedHashMap(audioBoostAppGains())
++        gains[pkg] = gainMb.coerceIn(0, 2000)
++        audioBoostAppGainsEncoded = gains.entries.joinToString(";") { "${it.key}=${it.value}" }
++    }
++
++    fun clearAudioBoostAppGain(pkg: String) {
++        val gains = LinkedHashMap(audioBoostAppGains())
++        if (gains.remove(pkg) != null) {
++            audioBoostAppGainsEncoded = gains.entries.joinToString(";") { "${it.key}=${it.value}" }
++        }
++    }
++
+ }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/volume/AudioBoostService.kt b/app/src/main/java/com/andrerinas/openheadunit/volume/AudioBoostService.kt
+new file mode 100644
+index 0000000..866fe56
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/volume/AudioBoostService.kt
+@@ -0,0 +1,128 @@
++package com.andrerinas.openheadunit.volume
++
++import android.app.Notification
++import android.app.PendingIntent
++import android.app.Service
++import android.content.Context
++import android.content.Intent
++import android.content.pm.ServiceInfo
++import android.os.Build
++import android.os.IBinder
++import androidx.core.app.NotificationCompat
++import androidx.core.content.ContextCompat
++import com.andrerinas.openheadunit.App
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.main.MainActivity
++import com.andrerinas.openheadunit.utils.AppLog
++import com.andrerinas.openheadunit.utils.Settings
++
++/**
++ * Keeps [VolumeBoostEngine] alive while the boost is switched on.
++ *
++ * The effect itself lives in the audio server, but the per-app switching and the effect handle
++ * belong to this process, so a foreground service is what keeps them from being frozen or reaped
++ * while the user is driving with, say, the navi app on screen.
++ */
++class AudioBoostService : Service() {
++
++    private var monitor: ForegroundAppMonitor? = null
++
++    override fun onCreate() {
++        super.onCreate()
++        try {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++                startForeground(
++                    NOTIFICATION_ID,
++                    createNotification(),
++                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
++                )
++            } else {
++                startForeground(NOTIFICATION_ID, createNotification())
++            }
++        } catch (e: Exception) {
++            AppLog.e("AudioBoostService: startForeground failed", e)
++            stopSelf()
++            return
++        }
++
++        VolumeBoostEngine.start(this)
++
++        val m = ForegroundAppMonitor(applicationContext) { pkg ->
++            VolumeBoostEngine.onForegroundPackageChanged(pkg)
++        }
++        monitor = m
++        if (m.hasPermission()) {
++            m.start()
++        } else {
++            AppLog.w("AudioBoostService: usage access not granted, per-app switching disabled")
++        }
++    }
++
++    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        if (intent?.action == ACTION_STOP) {
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        val settings = Settings(this)
++        if (!settings.audioBoostEnabled) {
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        VolumeBoostEngine.refresh()
++        monitor?.let { if (it.hasPermission() && VolumeBoostEngine.isRunning()) it.start() }
++        return START_STICKY
++    }
++
++    override fun onDestroy() {
++        monitor?.stop()
++        monitor = null
++        VolumeBoostEngine.stop()
++        super.onDestroy()
++    }
++
++    override fun onBind(intent: Intent?): IBinder? = null
++
++    private fun createNotification(): Notification {
++        val contentIntent = PendingIntent.getActivity(
++            this,
++            0,
++            Intent(this, MainActivity::class.java).apply {
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
++            },
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
++                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
++            else PendingIntent.FLAG_UPDATE_CURRENT
++        )
++
++        return NotificationCompat.Builder(this, App.defaultChannel)
++            .setSmallIcon(R.drawable.ic_stat_aa)
++            .setContentTitle(getString(R.string.audio_boost_notification_title))
++            .setContentText(getString(R.string.audio_boost_notification_text))
++            .setContentIntent(contentIntent)
++            .setOngoing(true)
++            .setPriority(NotificationCompat.PRIORITY_LOW)
++            .build()
++    }
++
++    companion object {
++        private const val NOTIFICATION_ID = 4
++        const val ACTION_STOP = "com.andrerinas.openheadunit.ACTION_STOP_AUDIO_BOOST"
++
++        fun start(context: Context) {
++            val intent = Intent(context, AudioBoostService::class.java)
++            try {
++                ContextCompat.startForegroundService(context, intent)
++            } catch (e: Exception) {
++                AppLog.e("AudioBoostService: could not start", e)
++            }
++        }
++
++        fun stop(context: Context) {
++            try {
++                context.stopService(Intent(context, AudioBoostService::class.java))
++            } catch (e: Exception) {
++                AppLog.e("AudioBoostService: could not stop", e)
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/volume/ForegroundAppMonitor.kt b/app/src/main/java/com/andrerinas/openheadunit/volume/ForegroundAppMonitor.kt
+new file mode 100644
+index 0000000..5ff2533
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/volume/ForegroundAppMonitor.kt
+@@ -0,0 +1,107 @@
++package com.andrerinas.openheadunit.volume
++
++import android.app.usage.UsageEvents
++import android.app.usage.UsageStatsManager
++import android.content.Context
++import android.os.Handler
++import android.os.HandlerThread
++import android.os.Process
++import com.andrerinas.openheadunit.utils.AppLog
++
++/**
++ * Cheap foreground-app tracker built on UsageStatsManager, used to pick the per-app gain profile.
++ *
++ * Needs the "usage access" permission (Settings > Apps > Special access > Usage access). Without
++ * it [pollForegroundPackage] returns null and the engine simply keeps the global gain.
++ */
++class ForegroundAppMonitor(
++    private val context: Context,
++    private val intervalMs: Long = 1500L,
++    private val listener: (String?) -> Unit
++) {
++
++    private val usageStats: UsageStatsManager? =
++        context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
++
++    private var thread: HandlerThread? = null
++    private var handler: Handler? = null
++
++    @Volatile
++    private var stopped = false
++
++    @Volatile
++    private var lastReported: String? = null
++
++    fun hasPermission(): Boolean {
++        val manager = usageStats ?: return false
++        val end = System.currentTimeMillis()
++        return try {
++            manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, end - 24 * 60 * 60 * 1000, end)
++                ?.isNotEmpty() == true
++        } catch (e: Exception) {
++            false
++        }
++    }
++
++    fun start() {
++        if (handler != null) return
++        stopped = false
++        val ht = HandlerThread("VolumeBoostForeground", Process.THREAD_PRIORITY_BACKGROUND)
++        ht.start()
++        thread = ht
++        val h = Handler(ht.looper)
++        handler = h
++        h.post(pollRunnable)
++    }
++
++    fun stop() {
++        stopped = true
++        handler?.removeCallbacksAndMessages(null)
++        handler = null
++        thread?.quitSafely()
++        thread = null
++    }
++
++    private val pollRunnable = object : Runnable {
++        override fun run() {
++            if (stopped) return
++            val pkg = pollForegroundPackage()
++            if (pkg != lastReported) {
++                lastReported = pkg
++                AppLog.d("VolumeBoost: foreground app = ${pkg ?: "unknown"}")
++                listener(pkg)
++            }
++            handler?.postDelayed(this, intervalMs)
++        }
++    }
++
++    private fun pollForegroundPackage(): String? {
++        val manager = usageStats ?: return null
++        val end = System.currentTimeMillis()
++        val begin = end - 5 * 60 * 1000
++        var bestPkg: String? = null
++        var bestTime = 0L
++        try {
++            val events = manager.queryEvents(begin, end) ?: return null
++            val event = UsageEvents.Event()
++            while (events.hasNextEvent()) {
++                events.getNextEvent(event)
++                // MOVE_TO_FOREGROUND (1) is ACTIVITY_RESUMED on API 29+; same numeric value, so
++                // one check covers both. ACTIVITY_PAUSED / STOPPED (2 / 23) end the run.
++                if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
++                    if (event.timeStamp >= bestTime) {
++                        bestTime = event.timeStamp
++                        bestPkg = event.packageName
++                    }
++                }
++            }
++        } catch (e: Exception) {
++            AppLog.w("VolumeBoost: queryEvents failed: ${e.message}")
++            return null
++        }
++
++        // Our own UI being on screen must not swap the profile back to the global gain.
++        if (bestPkg == context.packageName) return lastReported
++        return bestPkg
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/volume/VolumeBoostEngine.kt b/app/src/main/java/com/andrerinas/openheadunit/volume/VolumeBoostEngine.kt
+new file mode 100644
+index 0000000..97c2a3f
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/volume/VolumeBoostEngine.kt
+@@ -0,0 +1,157 @@
++package com.andrerinas.openheadunit.volume
++
++import android.content.Context
++import android.media.audiofx.LoudnessEnhancer
++import com.andrerinas.openheadunit.utils.AppLog
++import com.andrerinas.openheadunit.utils.Settings
++
++/**
++ * Applies a loudness gain to the device's global output mix (audio session 0), so that apps
++ * which are already at 100% of their own volume — Amap / navi apps on Chinese head units are the
++ * usual offenders — can be made audibly louder without root.
++ *
++ * The gain is chosen per foreground package: every app can carry its own target gain, with the
++ * global value used by any app that has no profile of its own.
++ *
++ * Note: [LoudnessEnhancer] can only add gain, it cannot attenuate. Values are in millibels,
++ * 1000 mB = +10 dB.
++ */
++object VolumeBoostEngine {
++
++    /** Upper bound of the target gain. LoudnessEnhancer implementations clamp far below this. */
++    const val MAX_GAIN_MB = 2000
++
++    private val lock = Any()
++
++    private var appContext: Context? = null
++
++    private var enhancer: LoudnessEnhancer? = null
++    private var lastAppliedMb = Int.MIN_VALUE
++    private var lastError: String? = null
++
++    @Volatile
++    private var foregroundPackage: String? = null
++
++    @Volatile
++    private var running = false
++
++    fun start(context: Context) {
++        val ctx = context.applicationContext
++        synchronized(lock) {
++            appContext = ctx
++            running = true
++        }
++        applyCurrent()
++    }
++
++    fun stop() {
++        synchronized(lock) {
++            running = false
++            releaseLocked()
++            lastAppliedMb = Int.MIN_VALUE
++        }
++    }
++
++    fun isRunning(): Boolean = running
++
++    /** True once the platform let us create the output-mix effect. */
++    fun isEffectAvailable(): Boolean = synchronized(lock) { enhancer != null }
++
++    fun lastError(): String? = synchronized(lock) { lastError }
++
++    fun currentForegroundPackage(): String? = foregroundPackage
++
++    /** Called by [ForegroundAppMonitor] whenever the visible app changes. */
++    fun onForegroundPackageChanged(pkg: String?) {
++        if (pkg == foregroundPackage) return
++        foregroundPackage = pkg
++        applyCurrent()
++    }
++
++    /** Re-reads the stored settings and re-applies the gain (used after the UI changed something). */
++    fun refresh() = applyCurrent()
++
++    /** Target gain for a package, honouring the per-app switch. */
++    fun gainForPackage(settings: Settings, pkg: String?): Int {
++        if (settings.audioBoostPerAppEnabled && pkg != null) {
++            settings.audioBoostAppGain(pkg)?.let { return it.coerceIn(0, MAX_GAIN_MB) }
++        }
++        return settings.audioBoostGlobalGainMb.coerceIn(0, MAX_GAIN_MB)
++    }
++
++    private fun applyCurrent() {
++        val ctx = appContext ?: return
++        val settings = try {
++            Settings(ctx)
++        } catch (e: Exception) {
++            return
++        }
++
++        synchronized(lock) {
++            val enabled = try {
++                running && settings.audioBoostEnabled
++            } catch (e: Exception) {
++                // Credential-encrypted storage not available yet (device still booting).
++                false
++            }
++            if (!enabled) {
++                releaseLocked()
++                lastAppliedMb = Int.MIN_VALUE
++                return
++            }
++
++            val target = try {
++                gainForPackage(settings, foregroundPackage)
++            } catch (e: Exception) {
++                return
++            }
++
++            val effect = ensureEnhancerLocked()
++            if (effect == null) return
++
++            try {
++                if (target == lastAppliedMb && effect.enabled) return
++                effect.enabled = true
++                effect.setTargetGain(target)
++                lastAppliedMb = target
++                lastError = null
++                AppLog.i("VolumeBoost: gain ${target}mB for ${foregroundPackage ?: "all apps"}")
++            } catch (e: Throwable) {
++                lastError = e.message ?: e.javaClass.simpleName
++                AppLog.e("VolumeBoost: setTargetGain failed", e)
++                // A dead effect handle (audio server restart, route change) is worth one rebuild.
++                releaseLocked()
++                lastAppliedMb = Int.MIN_VALUE
++            }
++        }
++    }
++
++    private fun ensureEnhancerLocked(): LoudnessEnhancer? {
++        enhancer?.let { return it }
++        return try {
++            // Session 0 == the global output mix: every app's audio passes through it, which is
++            // what makes this work for apps we cannot hook into.
++            val effect = LoudnessEnhancer(0)
++            effect.enabled = true
++            enhancer = effect
++            lastError = null
++            AppLog.i("VolumeBoost: attached LoudnessEnhancer to output mix")
++            effect
++        } catch (t: Throwable) {
++            lastError = t.message ?: t.javaClass.simpleName
++            AppLog.e("VolumeBoost: output-mix LoudnessEnhancer unavailable", t)
++            null
++        }
++    }
++
++    private fun releaseLocked() {
++        val effect = enhancer ?: return
++        enhancer = null
++        try {
++            effect.enabled = false
++            effect.release()
++        } catch (t: Throwable) {
++            // Nothing useful to do; the handle is being dropped anyway.
++        }
++    }
++}
+diff --git a/app/src/main/res/layout/fragment_app_volume.xml b/app/src/main/res/layout/fragment_app_volume.xml
+new file mode 100644
+index 0000000..0f18a4c
+--- /dev/null
++++ b/app/src/main/res/layout/fragment_app_volume.xml
+@@ -0,0 +1,191 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="?android:attr/colorBackground"
++    android:orientation="vertical">
++
++    <com.google.android.material.appbar.AppBarLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="?android:attr/colorBackground"
++        app:elevation="0dp">
++
++        <com.google.android.material.appbar.MaterialToolbar
++            android:id="@+id/toolbar"
++            android:layout_width="match_parent"
++            android:layout_height="72dp"
++            app:navigationIcon="@drawable/ic_arrow_back_white"
++            app:navigationIconTint="?android:attr/textColorPrimary"
++            app:title="@string/audio_boost_title"
++            app:titleTextColor="?android:attr/textColorPrimary" />
++
++    </com.google.android.material.appbar.AppBarLayout>
++
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:fillViewport="false"
++        android:scrollbars="none">
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical"
++            android:paddingStart="24dp"
++            android:paddingTop="8dp"
++            android:paddingEnd="24dp">
++
++            <com.google.android.material.materialswitch.MaterialSwitch
++                android:id="@+id/switch_boost"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:minHeight="56dp"
++                android:text="@string/audio_boost_enabled"
++                android:textSize="20sp" />
++
++            <TextView
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:paddingBottom="12dp"
++                android:text="@string/audio_boost_enabled_desc"
++                android:textColor="?android:attr/textColorSecondary"
++                android:textSize="15sp" />
++
++            <TextView
++                android:id="@+id/text_status"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:paddingBottom="16dp"
++                android:textSize="16sp" />
++
++            <TextView
++                android:id="@+id/text_global_label"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:text="@string/audio_boost_global"
++                android:textSize="18sp" />
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_vertical"
++                android:orientation="horizontal">
++
++                <SeekBar
++                    android:id="@+id/seek_global"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:max="200"
++                    android:minHeight="48dp" />
++
++                <TextView
++                    android:id="@+id/text_global_value"
++                    android:layout_width="96dp"
++                    android:layout_height="wrap_content"
++                    android:gravity="end"
++                    android:textSize="18sp"
++                    android:textStyle="bold" />
++            </LinearLayout>
++
++            <com.google.android.material.materialswitch.MaterialSwitch
++                android:id="@+id/switch_per_app"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:minHeight="56dp"
++                android:text="@string/audio_boost_per_app"
++                android:textSize="20sp" />
++
++            <TextView
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:paddingBottom="12dp"
++                android:text="@string/audio_boost_per_app_desc"
++                android:textColor="?android:attr/textColorSecondary"
++                android:textSize="15sp" />
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="horizontal">
++
++                <com.google.android.material.button.MaterialButton
++                    android:id="@+id/button_usage_access"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_marginEnd="8dp"
++                    android:layout_weight="1"
++                    android:text="@string/audio_boost_usage_access"
++                    android:textAllCaps="false"
++                    style="@style/Widget.Material3.Button.OutlinedButton" />
++
++                <com.google.android.material.button.MaterialButton
++                    android:id="@+id/button_apply_all"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:text="@string/audio_boost_apply_all"
++                    android:textAllCaps="false"
++                    style="@style/Widget.Material3.Button.OutlinedButton" />
++            </LinearLayout>
++
++            <com.google.android.material.button.MaterialButton
++                android:id="@+id/button_clear_all"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:text="@string/audio_boost_clear_all"
++                android:textAllCaps="false"
++                style="@style/Widget.Material3.Button.TextButton" />
++
++            <EditText
++                android:id="@+id/edit_search"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp"
++                android:hint="@string/audio_boost_search_hint"
++                android:imeOptions="actionSearch"
++                android:inputType="text"
++                android:minHeight="56dp"
++                android:textSize="18sp" />
++
++        </LinearLayout>
++    </ScrollView>
++
++    <FrameLayout
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1">
++
++        <androidx.recyclerview.widget.RecyclerView
++            android:id="@+id/recycler_apps"
++            android:layout_width="match_parent"
++            android:layout_height="match_parent"
++            android:clipToPadding="false"
++            android:paddingStart="24dp"
++            android:paddingTop="8dp"
++            android:paddingEnd="24dp"
++            android:paddingBottom="24dp"
++            app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
++
++        <ProgressBar
++            android:id="@+id/progress_apps"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center" />
++
++        <TextView
++            android:id="@+id/text_empty"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_gravity="center"
++            android:gravity="center"
++            android:padding="24dp"
++            android:text="@string/audio_boost_no_apps"
++            android:textSize="16sp"
++            android:visibility="gone" />
++    </FrameLayout>
++
++</LinearLayout>
+diff --git a/app/src/main/res/layout/item_app_volume.xml b/app/src/main/res/layout/item_app_volume.xml
+new file mode 100644
+index 0000000..5875bb1
+--- /dev/null
++++ b/app/src/main/res/layout/item_app_volume.xml
+@@ -0,0 +1,66 @@
++<?xml version="1.0" encoding="utf-8"?>
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:gravity="center_vertical"
++    android:minHeight="88dp"
++    android:orientation="horizontal"
++    android:paddingTop="8dp"
++    android:paddingBottom="8dp">
++
++    <ImageView
++        android:id="@+id/image_icon"
++        android:layout_width="48dp"
++        android:layout_height="48dp"
++        android:contentDescription="@null"
++        android:scaleType="fitCenter" />
++
++    <LinearLayout
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_marginStart="16dp"
++        android:layout_weight="1"
++        android:orientation="vertical">
++
++        <TextView
++            android:id="@+id/text_name"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="1"
++            android:textSize="18sp" />
++
++        <TextView
++            android:id="@+id/text_package"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="1"
++            android:textColor="?android:attr/textColorSecondary"
++            android:textSize="13sp" />
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:gravity="center_vertical"
++            android:orientation="horizontal">
++
++            <SeekBar
++                android:id="@+id/seek_app"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:max="200"
++                android:minHeight="44dp" />
++
++            <TextView
++                android:id="@+id/text_app_value"
++                android:layout_width="104dp"
++                android:layout_height="wrap_content"
++                android:gravity="end"
++                android:textSize="16sp"
++                android:textStyle="bold" />
++        </LinearLayout>
++    </LinearLayout>
++
++</LinearLayout>
+diff --git a/app/src/main/res/navigation/nav_graph.xml b/app/src/main/res/navigation/nav_graph.xml
+index 7c68a72..7078c6b 100644
+--- a/app/src/main/res/navigation/nav_graph.xml
++++ b/app/src/main/res/navigation/nav_graph.xml
+@@ -105,6 +105,13 @@
+             app:exitAnim="@anim/slide_out_left"
+             app:popEnterAnim="@anim/slide_in_left"
+             app:popExitAnim="@anim/slide_out_right" />
++        <action
++            android:id="@+id/action_settingsFragment_to_appVolumeFragment"
++            app:destination="@id/appVolumeFragment"
++            app:enterAnim="@anim/slide_in_right"
++            app:exitAnim="@anim/slide_out_left"
++            app:popEnterAnim="@anim/slide_in_left"
++            app:popExitAnim="@anim/slide_out_right" />
+         <action
+             android:id="@+id/action_settingsFragment_to_permissionsFragment"
+             app:destination="@id/permissionsFragment"
+@@ -224,4 +231,9 @@
+         android:name="com.andrerinas.openheadunit.main.MicSettingsFragment"
+         android:label="@string/microphone_settings" />
+ 
++    <fragment
++        android:id="@+id/appVolumeFragment"
++        android:name="com.andrerinas.openheadunit.main.AppVolumeFragment"
++        android:label="@string/audio_boost_title" />
++
+ </navigation>
+\ No newline at end of file
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 9f3c32e..5228f9c 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1010,4 +1010,25 @@
+     <string name="turn_card_info_km">%1$.1f公里</string>
+     <string name="cluster_usage_access_hint">在“场景”主题下，侧边小地图会出现在仪表的每个卡片上。为 DiAuto 开启“使用情况访问权限”后，地图只在地图卡片上显示。如果按钮无法打开设置，可通过 ADB 授权：appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
+     <string name="cluster_usage_access_grant">开启使用情况访问权限</string>
++    <!-- 单独 App 音量增益 -->
++    <string name="audio_boost_title">单独 App 音量增益</string>
++    <string name="audio_boost_settings_entry">单独 App 音量增益</string>
++    <string name="audio_boost_settings_entry_value">%1$d 个 App 设置 · 默认 %2$s</string>
++    <string name="audio_boost_enabled">开启输出音量增益</string>
++    <string name="audio_boost_enabled_desc">给车机整体音频输出再加一层响度，让本身音量已经拉满却仍然很轻的 App（例如高德地图）能更大声；车机自带的音量旋钮照常可用。</string>
++    <string name="audio_boost_global">没有专属设置的 App 使用这个增益</string>
++    <string name="audio_boost_per_app">每个 App 使用各自的增益</string>
++    <string name="audio_boost_per_app_desc">按当前前台 App 套用对应设置，需要“使用情况访问权限”；未授权时所有 App 都用上面的数值。长按某个 App 可清除它的设置。</string>
++    <string name="audio_boost_usage_access">开启使用情况权限</string>
++    <string name="audio_boost_apply_all">应用到全部 App</string>
++    <string name="audio_boost_clear_all">清除全部 App 设置</string>
++    <string name="audio_boost_search_hint">搜索 App</string>
++    <string name="audio_boost_no_apps">没有符合条件的 App。</string>
++    <string name="audio_boost_global_short">全局</string>
++    <string name="audio_boost_status_off">当前关闭。打开上面的开关才会加音量。</string>
++    <string name="audio_boost_status_unavailable">这台车机无法建立增益音效，目前没有作用。</string>
++    <string name="audio_boost_status_unavailable_reason">这台车机无法建立增益音效：%1$s</string>
++    <string name="audio_boost_status_on">运行中 · 前台 App：%1$s · 增益 %2$s</string>
++    <string name="audio_boost_notification_title">音量增益运行中</string>
++    <string name="audio_boost_notification_text">正在为车机音频输出增加响度</string>
+ </resources>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 63dfe64..f2fcc15 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -885,4 +885,25 @@
+     <string name="native_wifi_version_exchange">Modern handshake (version exchange)</string>
+     <string name="native_wifi_version_exchange_description">Opens the Bluetooth handshake by telling the phone which protocol version this head unit speaks, the way factory head units do, instead of going straight to the connection details. Off by default. Worth trying if wireless worked before an Android Auto update and has failed since; if it makes no difference, turn it back off.</string>
+     <string name="su_needed_keymaps_warning">Warning: Your headunit must be either rooted, or have Shizuku installed. If that\'s the case, you must allow SU rights, once prompted. Steering keys likely are not functional until this is fixed.</string>
++    <!-- 個別 App 音量增益 -->
++    <string name="audio_boost_title">個別 App 音量增益</string>
++    <string name="audio_boost_settings_entry">個別 App 音量增益</string>
++    <string name="audio_boost_settings_entry_value">%1$d 個 App 設定 · 預設 %2$s</string>
++    <string name="audio_boost_enabled">開啟輸出音量增益</string>
++    <string name="audio_boost_enabled_desc">對車機的整體音訊輸出多推一層響度，讓本身音量已經拉到 100% 還是很小聲的 App（例如高德地圖）可以再更大聲；車機原本的音量旋鈕照常可用。</string>
++    <string name="audio_boost_global">沒有專屬設定的 App 使用這個增益</string>
++    <string name="audio_boost_per_app">每個 App 用各自的增益</string>
++    <string name="audio_boost_per_app_desc">依目前前景的 App 套用對應設定，需要「使用情況存取權限」；沒授權時所有 App 都用上面的數值。長按某個 App 可清除它的設定。</string>
++    <string name="audio_boost_usage_access">開啟使用情況權限</string>
++    <string name="audio_boost_apply_all">套用到全部 App</string>
++    <string name="audio_boost_clear_all">清除全部 App 設定</string>
++    <string name="audio_boost_search_hint">搜尋 App</string>
++    <string name="audio_boost_no_apps">沒有符合的 App。</string>
++    <string name="audio_boost_global_short">全域</string>
++    <string name="audio_boost_status_off">目前關閉。打開上面的開關才會加音量。</string>
++    <string name="audio_boost_status_unavailable">這台車機無法建立增益音效，目前沒有作用。</string>
++    <string name="audio_boost_status_unavailable_reason">這台車機無法建立增益音效：%1$s</string>
++    <string name="audio_boost_status_on">運作中 · 前景 App：%1$s · 增益 %2$s</string>
++    <string name="audio_boost_notification_title">音量增益運作中</string>
++    <string name="audio_boost_notification_text">正在為車機音訊輸出加上響度</string>
+ </resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1c88542..cb9e1ed 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1063,4 +1063,25 @@
+     <string name="turn_card_info_km">%1$.1f km</string>
+     <string name="cluster_usage_access_hint">In Scenario the side map shows on every cluster card. Allow Usage access for DiAuto so it shows only on the map card. If the button opens nothing, it can be granted over ADB: appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
+     <string name="cluster_usage_access_grant">Allow Usage access</string>
++    <!-- Volume boost (system-wide loudness gain) -->
++    <string name="audio_boost_title">App volume boost</string>
++    <string name="audio_boost_settings_entry">App volume boost</string>
++    <string name="audio_boost_settings_entry_value">%1$d app profiles · default %2$s</string>
++    <string name="audio_boost_enabled">Boost output loudness</string>
++    <string name="audio_boost_enabled_desc">Adds a loudness gain to the head unit\'s whole audio output, so an app whose own volume is already at 100% can still be made louder — Amap is the usual example. The car\'s own volume sliders keep working as before.</string>
++    <string name="audio_boost_global">Gain for apps without their own profile</string>
++    <string name="audio_boost_per_app">Separate gain for each app</string>
++    <string name="audio_boost_per_app_desc">Uses the profile of whichever app is in the foreground. Needs Usage access; without it every app gets the value above. Long-press an app to drop its profile.</string>
++    <string name="audio_boost_usage_access">Allow Usage access</string>
++    <string name="audio_boost_apply_all">Apply to all apps</string>
++    <string name="audio_boost_clear_all">Clear all app profiles</string>
++    <string name="audio_boost_search_hint">Search apps</string>
++    <string name="audio_boost_no_apps">No app matches the search.</string>
++    <string name="audio_boost_global_short">global</string>
++    <string name="audio_boost_status_off">Off. Turn on the switch above to add loudness.</string>
++    <string name="audio_boost_status_unavailable">This unit would not create the loudness effect, so nothing is being boosted.</string>
++    <string name="audio_boost_status_unavailable_reason">This unit would not create the loudness effect: %1$s</string>
++    <string name="audio_boost_status_on">Active · foreground: %1$s · gain %2$s</string>
++    <string name="audio_boost_notification_title">Volume boost active</string>
++    <string name="audio_boost_notification_text">Adding loudness to this unit\'s audio output</string>
+ </resources>
+diff --git a/contract/build.gradle.kts b/contract/build.gradle.kts
+index 0692fce..051ddf5 100644
+--- a/contract/build.gradle.kts
++++ b/contract/build.gradle.kts
+@@ -7,12 +7,12 @@ plugins {
+ }
+ 
+ android {
+-    compileSdk = 34
++    compileSdk = 36
+     namespace = "com.andrerinas.openheadunit.contract"
+ 
+     defaultConfig {
+-        minSdk = 16
+-        targetSdk = 34
++        minSdk = 26
++        targetSdk = 36
+     }
+ 
+ //    buildTypes {
+diff --git a/gradle.properties b/gradle.properties
+index 797a243..8df9863 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -26,5 +26,10 @@ HEADUNIT_KEY_PASSWORD=
+ HEADUNIT_HOCKEYAPP_ID=
+ HEADUNIT_SCRIPT_FILE=/dummy.sh
+ 
+-org.gradle.jvmargs=-Xmx4096m
++# 4 GB box, no swap: one JVM for both Gradle and Kotlin, and never more than two workers.
++org.gradle.jvmargs=-Xmx2400m -XX:MaxMetaspaceSize=640m -Dfile.encoding=UTF-8
++kotlin.compiler.execution.strategy=in-process
++org.gradle.parallel=false
++org.gradle.workers.max=2
+ android.ndk.suppressMinSdkVersionError=21
++android.suppressUnsupportedCompileSdk=37

@@ -1,0 +1,17 @@
+[
+{
+  "directory": "/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a",
+  "command": "/home/user/tools/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=armv7-none-linux-androideabi26 --sysroot=/home/user/tools/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dusbhelper_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security  -O2 -g -DNDEBUG -fPIC -o CMakeFiles/usbhelper.dir/usbhelper.c.o -c /home/user/DiAuto/app/src/main/cpp/usbhelper.c",
+  "file": "/home/user/DiAuto/app/src/main/cpp/usbhelper.c"
+},
+{
+  "directory": "/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a",
+  "command": "/home/user/tools/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=armv7-none-linux-androideabi26 --sysroot=/home/user/tools/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DHUR_HAVE_FFMPEG=0 -Dhur_soft_hevc_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security   -O2 -g -DNDEBUG -fPIC -Wall -Wextra -Werror -o CMakeFiles/hur_soft_hevc.dir/ffmpeg_hevc_decoder.cpp.o -c /home/user/DiAuto/app/src/main/cpp/ffmpeg_hevc_decoder.cpp",
+  "file": "/home/user/DiAuto/app/src/main/cpp/ffmpeg_hevc_decoder.cpp"
+},
+{
+  "directory": "/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a",
+  "command": "/home/user/tools/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=armv7-none-linux-androideabi26 --sysroot=/home/user/tools/sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dlocal_hotspot_radio_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -march=armv7-a -mthumb -Wformat -Werror=format-security  -O2 -g -DNDEBUG -fPIC -Wall -Wextra -Werror -o CMakeFiles/local_hotspot_radio.dir/local_hotspot_radio.c.o -c /home/user/DiAuto/app/src/main/cpp/local_hotspot_radio.c",
+  "file": "/home/user/DiAuto/app/src/main/cpp/local_hotspot_radio.c"
+}
+]

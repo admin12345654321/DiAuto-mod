@@ -1,0 +1,5 @@
+/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a/CMakeFiles/usbhelper.dir
+/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a/CMakeFiles/hur_soft_hevc.dir
+/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a/CMakeFiles/local_hotspot_radio.dir
+/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a/CMakeFiles/edit_cache.dir
+/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a/CMakeFiles/rebuild_cache.dir

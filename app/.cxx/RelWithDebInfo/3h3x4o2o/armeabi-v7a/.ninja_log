@@ -1,0 +1,7 @@
+# ninja log v5
+6	706	1797646816555704000	CMakeFiles/usbhelper.dir/usbhelper.c.o	68bab8af10ce34d4
+10	721	1797646816558755000	CMakeFiles/local_hotspot_radio.dir/local_hotspot_radio.c.o	ca4dd0cd3f1269ab
+713	956	1797646816811524000	/home/user/DiAuto/app/build/intermediates/cxx/RelWithDebInfo/3h3x4o2o/obj/armeabi-v7a/libusbhelper.so	e7b4834d3b0c1bb
+724	970	1797646816827711000	/home/user/DiAuto/app/build/intermediates/cxx/RelWithDebInfo/3h3x4o2o/obj/armeabi-v7a/liblocal_hotspot_radio.so	e9473838a0b34675
+7	1648	1797646817498550000	CMakeFiles/hur_soft_hevc.dir/ffmpeg_hevc_decoder.cpp.o	a47fb060cf317a69
+1651	1867	1797646817723911000	/home/user/DiAuto/app/build/intermediates/cxx/RelWithDebInfo/3h3x4o2o/obj/armeabi-v7a/libhur_soft_hevc.so	8af8405976abc01f

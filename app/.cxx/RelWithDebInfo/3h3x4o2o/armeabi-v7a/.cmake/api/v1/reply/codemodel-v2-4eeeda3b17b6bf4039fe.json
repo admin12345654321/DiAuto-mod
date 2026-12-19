@@ -1,0 +1,78 @@
+{
+	"configurations" : 
+	[
+		{
+			"directories" : 
+			[
+				{
+					"build" : ".",
+					"jsonFile" : "directory-.-RelWithDebInfo-f5ebdc15457944623624.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.10.0"
+					},
+					"projectIndex" : 0,
+					"source" : ".",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2
+					]
+				}
+			],
+			"name" : "RelWithDebInfo",
+			"projects" : 
+			[
+				{
+					"directoryIndexes" : 
+					[
+						0
+					],
+					"name" : "headunit",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2
+					]
+				}
+			],
+			"targets" : 
+			[
+				{
+					"directoryIndex" : 0,
+					"id" : "hur_soft_hevc::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-hur_soft_hevc-RelWithDebInfo-02d0e25645ad2853014d.json",
+					"name" : "hur_soft_hevc",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "local_hotspot_radio::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-local_hotspot_radio-RelWithDebInfo-0a5a521e02ce1487b152.json",
+					"name" : "local_hotspot_radio",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "usbhelper::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-usbhelper-RelWithDebInfo-aeed80bb5d40daba85ed.json",
+					"name" : "usbhelper",
+					"projectIndex" : 0
+				}
+			]
+		}
+	],
+	"kind" : "codemodel",
+	"paths" : 
+	{
+		"build" : "/home/user/DiAuto/app/.cxx/RelWithDebInfo/3h3x4o2o/armeabi-v7a",
+		"source" : "/home/user/DiAuto/app/src/main/cpp"
+	},
+	"version" : 
+	{
+		"major" : 2,
+		"minor" : 3
+	}
+}
