@@ -1010,4 +1010,24 @@
     <string name="turn_card_info_km">%1$.1f км</string>
     <string name="cluster_usage_access_hint">В режиме «Сценарий» боковая карта видна на всех карточках приборной панели. Разрешите DiAuto «Доступ к истории использования», чтобы она показывалась только на карточке карты. Если кнопка ничего не открывает, разрешение можно выдать через ADB: appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
     <string name="cluster_usage_access_grant">Разрешить доступ к истории использования</string>
+    <string name="audio_boost_title">Усиление звука приложений</string>
+    <string name="audio_boost_settings_entry">Усиление звука приложений</string>
+    <string name="audio_boost_settings_entry_value">%1$d профилей приложений · по умолчанию %2$s</string>
+    <string name="audio_boost_enabled">Усиливать громкость вывода</string>
+    <string name="audio_boost_enabled_desc">Добавляет усиление громкости ко всему аудиовыходу головного устройства, поэтому приложение, у которого громкость уже на 100%, может звучать громче — обычно это Amap. Штатные регуляторы громкости автомобиля работают как раньше.</string>
+    <string name="audio_boost_global">Усиление для приложений без своего профиля</string>
+    <string name="audio_boost_per_app">Отдельное усиление для каждого приложения</string>
+    <string name="audio_boost_per_app_desc">Использует профиль приложения, которое сейчас на переднем плане. Нужен доступ к статистике использования; без него все приложения получают значение выше. Долгое нажатие на приложение удаляет его профиль.</string>
+    <string name="audio_boost_usage_access">Разрешить доступ к статистике</string>
+    <string name="audio_boost_apply_all">Применить ко всем приложениям</string>
+    <string name="audio_boost_clear_all">Удалить все профили приложений</string>
+    <string name="audio_boost_search_hint">Поиск приложений</string>
+    <string name="audio_boost_no_apps">Ни одно приложение не совпадает с запросом.</string>
+    <string name="audio_boost_global_short">общее</string>
+    <string name="audio_boost_status_off">Выключено. Включите переключатель выше, чтобы добавить громкость.</string>
+    <string name="audio_boost_status_unavailable">Устройство не создало эффект усиления, поэтому ничего не усиливается.</string>
+    <string name="audio_boost_status_unavailable_reason">Устройство не создало эффект усиления: %1$s</string>
+    <string name="audio_boost_status_on">Активно · на переднем плане: %1$s · усиление %2$s</string>
+    <string name="audio_boost_notification_title">Усиление громкости включено</string>
+    <string name="audio_boost_notification_text">Добавляется громкость к аудиовыходу устройства</string>
 </resources>

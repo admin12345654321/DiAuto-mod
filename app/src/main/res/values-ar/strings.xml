@@ -1009,4 +1009,24 @@
     <string name="turn_card_info_km">%1$.1f كم</string>
     <string name="cluster_usage_access_hint">في وضع «المشهد» تظهر الخريطة الجانبية في كل بطاقات لوحة العدادات. اسمح بـ«الوصول إلى بيانات الاستخدام» لـ DiAuto لتظهر فقط في بطاقة الخريطة. إذا لم يفتح الزر شيئًا، يمكن منح الإذن عبر ADB: appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
     <string name="cluster_usage_access_grant">السماح بالوصول إلى بيانات الاستخدام</string>
+    <string name="audio_boost_title">تعزيز صوت التطبيقات</string>
+    <string name="audio_boost_settings_entry">تعزيز صوت التطبيقات</string>
+    <string name="audio_boost_settings_entry_value">%1$d ملف تعريف تطبيق · الافتراضي %2$s</string>
+    <string name="audio_boost_enabled">تعزيز ارتفاع الصوت</string>
+    <string name="audio_boost_enabled_desc">يضيف مكسب ارتفاع صوت إلى مخرج الصوت الكامل للوحدة، بحيث يمكن رفع صوت تطبيق وصل صوته إلى 100% — Amap هو المثال المعتاد. تبقى أشرطة صوت السيارة تعمل كما هي.</string>
+    <string name="audio_boost_global">المكسب للتطبيقات التي ليس لها ملف تعريف خاص</string>
+    <string name="audio_boost_per_app">مكسب منفصل لكل تطبيق</string>
+    <string name="audio_boost_per_app_desc">يستخدم ملف تعريف التطبيق الذي في المقدمة. يحتاج صلاحية الوصول إلى الاستخدام؛ بدونها يحصل كل تطبيق على القيمة أعلاه. اضغط مطولًا على تطبيق لحذف ملفه.</string>
+    <string name="audio_boost_usage_access">السماح بالوصول إلى الاستخدام</string>
+    <string name="audio_boost_apply_all">تطبيق على كل التطبيقات</string>
+    <string name="audio_boost_clear_all">مسح كل ملفات تعريف التطبيقات</string>
+    <string name="audio_boost_search_hint">ابحث عن التطبيقات</string>
+    <string name="audio_boost_no_apps">لا يوجد تطبيق مطابق للبحث.</string>
+    <string name="audio_boost_global_short">عام</string>
+    <string name="audio_boost_status_off">متوقف. شغّل المفتاح أعلاه لإضافة ارتفاع الصوت.</string>
+    <string name="audio_boost_status_unavailable">هذه الوحدة لم تنشئ تأثير ارتفاع الصوت، لذلك لا يتم تعزيز شيء.</string>
+    <string name="audio_boost_status_unavailable_reason">هذه الوحدة لم تنشئ تأثير ارتفاع الصوت: %1$s</string>
+    <string name="audio_boost_status_on">نشط · المقدمة: %1$s · المكسب %2$s</string>
+    <string name="audio_boost_notification_title">تعزيز الصوت نشط</string>
+    <string name="audio_boost_notification_text">إضافة ارتفاع صوت إلى مخرج صوت هذه الوحدة</string>
 </resources>

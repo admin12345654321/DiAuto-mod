@@ -1019,4 +1019,24 @@
     <string name="turn_card_info_km">%1$.1f km</string>
     <string name="cluster_usage_access_hint">En el modo Escenario el mapa lateral aparece en todas las tarjetas del cuadro. Permite a DiAuto el «Acceso a datos de uso» para que solo aparezca en la tarjeta del mapa. Si el botón no abre nada, se puede conceder por ADB: appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
     <string name="cluster_usage_access_grant">Permitir acceso a datos de uso</string>
+    <string name="audio_boost_title">Mejora de volumen de apps</string>
+    <string name="audio_boost_settings_entry">Mejora de volumen de apps</string>
+    <string name="audio_boost_settings_entry_value">%1$d perfiles de apps · predeterminado %2$s</string>
+    <string name="audio_boost_enabled">Aumentar el volumen de salida</string>
+    <string name="audio_boost_enabled_desc">Añade una ganancia de sonoridad a toda la salida de audio de la unidad, así una app cuyo volumen ya está al 100% puede sonar más fuerte — Amap es el ejemplo habitual. Los controles de volumen del coche siguen funcionando igual.</string>
+    <string name="audio_boost_global">Ganancia para apps sin perfil propio</string>
+    <string name="audio_boost_per_app">Ganancia separada para cada app</string>
+    <string name="audio_boost_per_app_desc">Usa el perfil de la app que está en primer plano. Requiere acceso de uso; sin él todas las apps usan el valor de arriba. Mantén pulsada una app para borrar su perfil.</string>
+    <string name="audio_boost_usage_access">Permitir acceso de uso</string>
+    <string name="audio_boost_apply_all">Aplicar a todas las apps</string>
+    <string name="audio_boost_clear_all">Borrar todos los perfiles de apps</string>
+    <string name="audio_boost_search_hint">Buscar apps</string>
+    <string name="audio_boost_no_apps">Ninguna app coincide con la búsqueda.</string>
+    <string name="audio_boost_global_short">global</string>
+    <string name="audio_boost_status_off">Desactivado. Activa el interruptor de arriba para añadir sonoridad.</string>
+    <string name="audio_boost_status_unavailable">Esta unidad no creó el efecto de sonoridad, así que no se está aumentando nada.</string>
+    <string name="audio_boost_status_unavailable_reason">Esta unidad no creó el efecto de sonoridad: %1$s</string>
+    <string name="audio_boost_status_on">Activo · primer plano: %1$s · ganancia %2$s</string>
+    <string name="audio_boost_notification_title">Mejora de volumen activa</string>
+    <string name="audio_boost_notification_text">Añadiendo sonoridad a la salida de audio de esta unidad</string>
 </resources>
