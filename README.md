@@ -32,6 +32,19 @@ CarPlay 是「呼叫原廠 DiPlay」而不是重做——Apple MFi 認證內嵌�
 
 ---
 
+## CarPlay 內嵌版（獨立發佈）
+
+> 這一版與上面的 AA 版**分開發佈**，Release 標籤是 `v0.3.12-mod1-carplay`，不要搞混。
+
+**[⬇ DiAuto-0.3.12-mod1-carplay-embedded.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1-carplay/DiAuto-0.3.12-mod1-carplay-embedded.apk)**（30 MB）
+
+- 開 App 先選 **Android Auto** 或 **CarPlay**
+- CarPlay 用 DiPlay 0.2.22 的接收端，**已打包在 APK 內**，不用另外裝
+- 內嵌的 DiPlay **拿掉了桌面圖示宣告**，**不會出現在車機應用程式列表**，只由本 App 啟動
+- 首次按 CarPlay 安裝一次：有 root 靜默安裝；無 root 會跳一次系統安裝視窗
+- 已有官方 DiPlay 的話會被移除再換成內嵌版（簽章不同）
+- 內嵌的 DiPlay 只去掉了桌面圖示宣告，程式與 MFi 認證資料未動，但**重新簽章**；萬一 CarPlay 連不上 iPhone，卸載後改裝[官方版](https://github.com/shihabal3amri/DiPlay/releases)即可
+
 ## 這個版本改了什麼
 
 上游：[shihabal3amri/DiAuto](https://github.com/shihabal3amri/DiAuto)，基準 commit `e11553c`（v0.3.12），授權 AGPL-3.0。
