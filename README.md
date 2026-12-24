@@ -4,7 +4,23 @@
 
 ## ⬇️ 下載
 
-**直接點這裡下載 APK（不用註冊、不用登入）。兩個檔案功能完全一樣，差在打包方式：**
+## 🆕 最新：PX5 / MTCD 車機安裝相容版（AA ＋ 內嵌 CarPlay）
+
+**[⬇ DiAuto-0.3.12-mod1-carplay-newpkg.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1-carplay-newpkg/DiAuto-0.3.12-mod1-carplay-newpkg.apk)**（30 MB）
+
+依照 CarDesk 在這類車機上成功安裝的經驗改的三個地方：
+
+| 改動 | 說明 |
+|---|---|
+| `minSdk` 26 → **23** | 連 Android 6.0.1 的老車機都能裝，8.0 當然沒問題 |
+| 只簽 v2 → **v1 + v2 + v3 三重簽章** | PX5/MTCD 這類改機 ROM 常只認 v1，這是「未安裝應用程式」最常見的原因 |
+| 包名 → **`com.andrerinas.headunitrevived.mod`** | 排除舊版殘留紀錄造成的簽章衝突，可與舊版並存 |
+
+開 App 先選 Android Auto 或 CarPlay，CarPlay 用內嵌的 DiPlay（無桌面圖示）。獨立 Release：`v0.3.12-mod1-carplay-newpkg`
+
+---
+
+**舊版（純 AA，功能完全一樣，差在打包方式）：**
 
 ### 👉 [標準版：DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk](https://github.com/admin12345654321/DiAuto-mod/releases/download/v0.3.12-mod1/DiAuto-0.3.12-mod1-android8-17-v7a-v8a.apk)
 
